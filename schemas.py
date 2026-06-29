@@ -1,4 +1,4 @@
-from pydantic import BaseModel,ConfigDict,Field,field_validator
+from pydantic import BaseModel,ConfigDict,Field,field_validator,EmailStr
 from datetime import datetime
 
 
@@ -55,3 +55,38 @@ class StatsRes(BaseModel):
     average_price: float
     highest_price: float
     lowest_price: float
+
+
+#For Users
+
+# id
+# username
+# email
+# password
+# created_at
+
+class UserBase(BaseModel):
+    username : str
+    email : EmailStr
+    password : str
+
+class UserCreate(UserBase):
+    pass
+
+class UserResponse(BaseModel):
+    id : int
+    username : str
+    email : EmailStr
+
+    model_config = ConfigDict(from_attributes=True)
+    
+# class UserLogin(BaseModel):
+#     email: EmailStr
+#     password: str
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+
+class TokenData(BaseModel):
+    user_id : int

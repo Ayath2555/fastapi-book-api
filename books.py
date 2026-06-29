@@ -5,10 +5,14 @@ from sqlalchemy import select,func
 from database import get_db
 from models import Book
 from schemas import CreateBook,BookResponse,UpdateBook,CountRes,StatsRes
+from oauth2 import get_current_user
+from typing import Annotated
+from models import User
 
 router = APIRouter(
     prefix="/books",
-    tags=["Books"]
+    tags=["Books"],
+    dependencies=[Depends(get_current_user)]
 )
 
 # @router.get("/")
@@ -109,13 +113,13 @@ def get_book(id : int,db : Session = Depends(get_db)):
 
 #Post
 @router.post("/",status_code=status.HTTP_201_CREATED,response_model=BookResponse)
-def create_book(book : CreateBook,db : Session = Depends(get_db)):
+def create_book(book : CreateBook,current_user: Annotated[User, Depends(get_current_user)],db : Session = Depends(get_db)):
     existing_book=db.scalar(select(Book).where(Book.title==book.title , Book.author==book.author))
 
     if existing_book:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail="Book already exists.")
     
-    new_book=Book(**book.model_dump())
+    new_book=Book(**book.model_dump(),owner_id=current_user.id)
     db.add(new_book)
     db.commit()
     db.refresh(new_book)
@@ -123,8 +127,8 @@ def create_book(book : CreateBook,db : Session = Depends(get_db)):
     return new_book
 
 @router.post("/bulk",status_code=status.HTTP_201_CREATED,response_model=List[BookResponse])
-def create_bulk_books(books : List[CreateBook],db : Session = Depends(get_db)):
-    new_books=[Book(**book.model_dump()) for book in books]
+def create_bulk_books(books : List[CreateBook],current_user: Annotated[User, Depends(get_current_user)],db : Session = Depends(get_db)):
+    new_books=[Book(**book.model_dump(),owner_id=current_user.id) for book in books]
     db.add_all(new_books)
     db.commit()
     for book in new_books:
@@ -135,11 +139,14 @@ def create_bulk_books(books : List[CreateBook],db : Session = Depends(get_db)):
 #Put
 
 @router.put("/{book_id}",status_code=status.HTTP_200_OK,response_model=BookResponse)
-def put_book(book_id : int,book : CreateBook,db : Session = Depends(get_db)):
+def put_book(book_id : int,book : CreateBook,current_user: Annotated[User, Depends(get_current_user)],db : Session = Depends(get_db)):
     one_book=db.scalar(select(Book).where(Book.id==book_id))
 
     if not one_book:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"Book not found")
+    
+    if one_book.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Not authorized to update this book.")
     
     for key, value in book.model_dump().items():
         setattr(one_book, key, value)
@@ -152,11 +159,14 @@ def put_book(book_id : int,book : CreateBook,db : Session = Depends(get_db)):
 #Patch
 
 @router.patch("/{book_id}",status_code=status.HTTP_200_OK,response_model=BookResponse)
-def patch_book(book_id : int,book : UpdateBook,db : Session = Depends(get_db)):
+def patch_book(book_id : int,book : UpdateBook,current_user: Annotated[User, Depends(get_current_user)],db : Session = Depends(get_db)):
     one_book=db.scalar(select(Book).where(Book.id==book_id))
 
     if not one_book:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"Book not found")
+    
+    if one_book.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Not authorized to update this book.")
     
     for key, value in book.model_dump(exclude_unset=True).items():
         setattr(one_book, key, value)
@@ -169,13 +179,16 @@ def patch_book(book_id : int,book : UpdateBook,db : Session = Depends(get_db)):
 #Delete
 
 @router.delete("/{id}",status_code=status.HTTP_204_NO_CONTENT)
-def delete_book(id : int ,db : Session = Depends(get_db)):
+def delete_book(id : int ,current_user: Annotated[User, Depends(get_current_user)],db : Session = Depends(get_db)):
     one_book=db.scalar(select(Book).where(Book.id==id))
 
     if not one_book:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"Book does not exist")
     
+    if one_book.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Not authorized to delete this book.")
+    
     db.delete(one_book)
     db.commit()
 
-    return {"msg":"the book was deleted successfully"}
+    # return {"msg":"the book was deleted successfully"}
